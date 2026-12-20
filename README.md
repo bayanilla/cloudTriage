@@ -16,9 +16,10 @@ the UTC time, a `Manifest.json` with SHA-256 hashes of every file, a
 
 **In one run it:**
 
-1. **Preserves** the disks: takes EBS snapshots of every volume attached to the
-   instance, before anything else, so the evidence survives even if the
-   instance is later terminated.
+1. **Preserves the disks, if you ask it to** (`--snapshots`): takes EBS
+   snapshots of every volume attached to the instance, before anything else, so
+   the evidence survives even if the instance is later terminated. Snapshots
+   are off by default; without them the run changes nothing in the account.
 2. **Snapshots the scene**: instance details, user data, network interfaces,
    security groups, subnet and VPC, IAM role and its policies, the serial
    console output and a console screenshot, and Auto Scaling membership.
@@ -40,7 +41,7 @@ the UTC time, a `Manifest.json` with SHA-256 hashes of every file, a
 8. **Hashes, archives and (optionally) uploads** everything to an evidence S3
    bucket with Object Lock.
 
-**It does not:** isolate the instance, detach roles, stop or terminate
+**It does not:** take disk snapshots unless you pass `--snapshots`, isolate the instance, detach roles, stop or terminate
 anything, capture memory, or read files inside the instance. Containment is the
 local defender's decision; CloudTriage gives them a list of suggested actions
 with ready-to-review commands instead.
@@ -173,7 +174,8 @@ aws iam put-role-policy --role-name CloudTriageCollector --policy-name CloudTria
   --policy-document file://policies/collector-policy.json
 ```
 
-The role can read almost everything but can only **create** snapshots, generate
+The role can read almost everything but can only **create** snapshots (used only
+with `--snapshots`), generate
 the credential report and write to the evidence bucket. It is explicitly
 denied deleting evidence or snapshots.
 
@@ -241,7 +243,7 @@ Create an evidence folder first, then run:
 mkdir -p ~/evidence
 python -m cloudtriage aws collect --aws-profile ir-collector \
   -i i-0123456789abcdef0 -r us-east-1 \
-  --days 7 -o ~/evidence --case-id IR-2026-014 --examiner "A. Analyst"
+  --days 7 -o ~/evidence --case-id IR-2026-014 --examiner "A. Analyst" --snapshots
 ```
 
 On Windows use `-o C:\evidence` and put the whole command on one line (or end
@@ -250,6 +252,12 @@ lines with a backtick `` ` `` instead of `\`).
 - `--days 7` collects the last 7 days. Use `--days 30` for a wider look. Older
   than 90 days is not possible from CloudTrail Event history (see
   [gaps](#log-source-gaps)).
+- `--snapshots` preserves the instance's disks as EBS snapshots. It is
+  **off by default**: leave it out if the owners have already taken
+  snapshots, or if you are not allowed to create anything in the account.
+  Without it, the report lists "Snapshot the instance's EBS volumes" as a
+  recommended action with the command to do it, and records that the disks
+  were not preserved.
 - `--case-id` and `--examiner` are recorded in the manifest and on the
   snapshots' tags. They are not used in the folder name.
 
@@ -297,9 +305,9 @@ timeline**. See [Reading the results](#reading-the-results).
 | `--start`, `--end` | Instead of `--days`: start and end as `72h`, `14d`, `now` or a UTC time like `2026-12-01T00:00:00Z`. Default: the last 7 days. |
 | `--regions` | Comma-separated regions to search. Default: every region enabled in the account. |
 | `--case-id`, `--examiner` | Labels for the manifest and snapshot tags. |
-| `--no-snapshots` | Do not create EBS snapshots (for example if they were already taken). |
-| `--snapshot-lock-days N` | Lock the new snapshots for N days (governance mode) so they cannot be deleted. |
-| `--wait-snapshots` | Wait up to 2 hours until the snapshots are complete. |
+| `--snapshots` | Create EBS snapshots of every attached volume. **Off by default.** |
+| `--snapshot-lock-days N` | With `--snapshots`: lock the new snapshots for N days (governance mode) so they cannot be deleted. |
+| `--wait-snapshots` | With `--snapshots`: wait up to 2 hours until the snapshots are complete. |
 | `--no-account-scan` | Look up only the instance and its role in CloudTrail, not the account-wide watch list. Faster, but the timeline will miss account-level events. |
 | `--no-credential-report` | Skip the IAM credential report. |
 | `--no-vulnerabilities` | Skip Inspector, SSM, Security Hub and AMI checks. |
@@ -324,10 +332,10 @@ In this order, because the most fragile evidence goes first:
 
 1. **Preflight.** Confirms who you are signed in as, finds the instance and
    checks the evidence bucket. Nothing is written if this fails.
-2. **Snapshots** of every attached EBS volume, in one crash-consistent set,
-   tagged `CloudTriage:Run`, `CloudTriage:Instance` and `CloudTriage:Case`.
-   Snapshots continue in the background after the tool finishes unless you use
-   `--wait-snapshots`.
+2. **Snapshots** (only with `--snapshots`) of every attached EBS volume, in
+   one crash-consistent set, tagged `CloudTriage:Run`, `CloudTriage:Instance`
+   and `CloudTriage:Case`. Snapshots continue in the background after the tool
+   finishes unless you use `--wait-snapshots`.
 3. **Scene.** Current configuration of the instance and everything around it.
 4. **Log sources.** Which trails, flow logs, DNS logs and GuardDuty detectors
    exist, in every region, and the gaps.
@@ -361,7 +369,7 @@ it.
 | `SuspiciousTimeline.csv` | Every timeline entry (opens in Excel). |
 | `Manifest.json` | Everything about the run: who, when, what, the result of every source, every gap, lead and recommendation, every AWS change the tool made, and the SHA-256 of every file. |
 | `SHA256SUMS` | Hash of every file, in the standard format (`sha256sum -c SHA256SUMS` checks them). |
-| `preserve/` | The snapshot IDs created. |
+| `preserve/` | The snapshot IDs created (only with `--snapshots`). |
 | `scene/` | The instance and its surroundings at collection time. `user-data.bin` is the startup script; attackers sometimes change it, and it can contain secrets. |
 | `logsources/` | Trail, flow log, DNS logging and GuardDuty settings. |
 | `cloudtrail/` | Raw CloudTrail events per region and lookup, plus `timeline.csv` with all events merged and de-duplicated. |
@@ -453,6 +461,7 @@ events" does not mean nothing happened.**
 | Inspector, SSM or Security Hub off | No vulnerability or patch data. |
 | No Object Lock on the evidence bucket | Uploaded evidence could be deleted. |
 | Memory (always, Info) | CloudTriage does not capture memory. |
+| No EBS snapshots (Info) | The run was made without `--snapshots`, so the disks were not preserved. |
 
 The recommended actions explain how to turn each missing source on, for next
 time.
@@ -483,6 +492,7 @@ If Inspector, SSM or Security Hub is not enabled, the report says so as a gap.
 team that owns the environment, ordered **Now**, **Soon** and **Later**. They
 are built from what this run found, for example:
 
+- snapshot the EBS volumes, if this run was made without `--snapshots`;
 - protect the instance from termination, and detach it from its Auto Scaling
   group if it is in one;
 - capture memory before isolating it, if memory matters;
@@ -569,7 +579,7 @@ Ideally the evidence bucket lives in a separate security account. If the
 bucket is in another account, give the collector role write access in that
 bucket's policy.
 
-For snapshots, use `--snapshot-lock-days` to stop them being deleted, and copy
+For snapshots (`--snapshots`), use `--snapshot-lock-days` to stop them being deleted, and copy
 them to the security account if your process requires it.
 
 ---
@@ -581,7 +591,7 @@ plus exactly these:
 
 | Call | Why | When |
 | --- | --- | --- |
-| `ec2:CreateSnapshots` | Preserve the disks | `collect`, unless `--no-snapshots` |
+| `ec2:CreateSnapshots` | Preserve the disks | only with `--snapshots` |
 | `ec2:LockSnapshot` | Protect the snapshots | only with `--snapshot-lock-days` |
 | `iam:GenerateCredentialReport` | Refresh the account's credential report | `collect`, unless `--no-credential-report` |
 | `s3:PutObject` (and multipart upload) | Upload evidence | only to the bucket named in `--evidence-bucket` |
@@ -601,7 +611,7 @@ account's logs.
 
 ## Time, cost and limits
 
-- **Costs**: EBS snapshots are billed per GB stored. CloudTrail Event history
+- **Costs**: EBS snapshots (with `--snapshots`) are billed per GB stored. CloudTrail Event history
   lookups are free. Reading flow logs from S3 or CloudWatch Logs costs a small
   amount for requests and data transfer. Uploads use S3 storage.
 - **CloudTrail Event history covers 90 days** and management events only.
@@ -630,7 +640,7 @@ account's logs.
 | Many regions show errors | Some regions may be disabled or blocked by an organisation policy. Use `--regions` with the regions in use. |
 | `ThrottlingException` | The tool retries automatically. If it persists, use `--regions` or `--no-account-scan`. |
 | `--retain-days needs Object Lock` | The bucket was created without Object Lock. Use another bucket or drop `--retain-days`. |
-| Upload failed | The local evidence is intact. Check the bucket permissions and rerun with `--no-snapshots`, or upload the archive by hand and record its hash. |
+| Upload failed | The local evidence is intact. Check the bucket permissions and rerun without `--snapshots`, or upload the archive by hand and record its hash. |
 | Run interrupted | The folder keeps an `INCOMPLETE` file. Start a new run; the old folder can be kept as is. |
 
 ---

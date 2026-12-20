@@ -74,7 +74,7 @@ class AwsTestCase(unittest.TestCase):
 
 class CollectTests(AwsTestCase):
     def test_full_collection(self):
-        code = self.collect("--days", "30")
+        code = self.collect("--days", "30", "--snapshots")
         self.assertIn(code, (0, 2), self.stderr)
         root = self.run_dir()
         name = os.path.basename(root)
@@ -192,12 +192,22 @@ class CollectTests(AwsTestCase):
         self.assertEqual(hashlib.sha256(body).hexdigest(), receipt["Objects"][0]["SHA256"])
         self.assertTrue(all(o["ObjectLockMode"] == "GOVERNANCE" for o in receipt["Objects"]))
 
-    def test_no_snapshots_makes_no_snapshot_call(self):
-        code = self.collect("--no-snapshots", "--no-vulnerabilities", "--no-credential-report")
+    def test_snapshots_are_off_by_default(self):
+        code = self.collect("--no-vulnerabilities", "--no-credential-report")
         self.assertEqual(code, 0, self.stderr)
-        manifest = json.load(open(os.path.join(self.run_dir(), "Manifest.json")))
+        root = self.run_dir()
+        manifest = json.load(open(os.path.join(root, "Manifest.json")))
         self.assertEqual(manifest["CloudChangesMade"], [])
         self.assertNotIn(("ec2", "CreateSnapshots"), self.fakes.calls)
+        self.assertFalse(os.path.exists(os.path.join(root, "preserve")))
+        self.assertIn("Preservation", {g["Area"] for g in manifest["Gaps"]})
+        rec = [r for r in manifest["Recommendations"]
+               if r["Action"] == "Snapshot the instance's EBS volumes"]
+        self.assertEqual(rec[0]["Priority"], "Now")
+        self.assertIn("aws ec2 create-snapshots", rec[0]["How"])
+        snaps = boto3.client("ec2", region_name=fake_aws.REGION).describe_snapshots(
+            Filters=[{"Name": "tag-key", "Values": ["CloudTriage:Instance"]}])["Snapshots"]
+        self.assertEqual(snaps, [])
 
     def test_flow_logs_from_s3(self):
         import gzip
@@ -220,7 +230,7 @@ class CollectTests(AwsTestCase):
         s3.put_object(Bucket="flowbucket", Key="AWSLogs/123456789012/vpcflowlogs/%s/%s/x_vpcflowlogs_%s_fl-other_%s_z.log.gz"
                       % (fake_aws.REGION, now.strftime("%Y/%m/%d"), fake_aws.REGION,
                          now.strftime("%Y%m%dT%H%MZ")), Body=b"x")
-        code = self.collect("--days", "7", "--no-vulnerabilities", "--no-snapshots")
+        code = self.collect("--days", "7", "--no-vulnerabilities")
         self.assertEqual(code, 0, self.stderr)
         manifest = json.load(open(os.path.join(self.run_dir(), "Manifest.json")))
         res = [r for r in manifest["Results"] if r["Source"].startswith(fl)][0]
@@ -264,7 +274,8 @@ class CollectTests(AwsTestCase):
 
     def test_bad_arguments(self):
         for args in (["--days", "0"], ["--days", "7", "--start", "3d"],
-                     ["--retain-days", "5"], ["--no-snapshots", "--snapshot-lock-days", "3"]):
+                     ["--retain-days", "5"], ["--snapshot-lock-days", "3"],
+                     ["--wait-snapshots"]):
             code = self.run_cli("aws", "collect", "-i", self.iid, "-r", fake_aws.REGION,
                                 "-o", self.out, *args)
             self.assertEqual(code, 1, args)

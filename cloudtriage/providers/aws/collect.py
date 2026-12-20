@@ -953,10 +953,12 @@ def cmd_collect(args, aws, command_line):
     print("Target %s in %s, account %s, window %s to %s"
           % (target.id, target.region, target.account, utc_iso(start), utc_iso(end)))
 
-    if args.no_snapshots:
-        run.gap("Info", "Preservation", "Snapshots were skipped (--no-snapshots).")
-    else:
+    if args.snapshots:
         preserve_snapshots(run, aws, target, args)
+    else:
+        run.facts["SnapshotsTaken"] = False
+        run.gap("Info", "Preservation", "No EBS snapshots were taken (they are opt-in with "
+                "--snapshots). The disks are not preserved by this run.")
     collect_scene(run, aws, target, identity)
     regions, flow_logs, detectors = check_sources(run, aws, target, args, start)
     if bucket_info and not bucket_info["ObjectLock"]:
