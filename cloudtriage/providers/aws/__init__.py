@@ -7,7 +7,7 @@ from ...core.util import progress
 from .session import ApiGuard, Aws, BotoCoreError, ClientError, GuardViolation, boto3, error_text
 
 NAME = "aws"
-HELP = "Collect evidence for an EC2 instance (read-only apart from snapshots and the upload)."
+HELP = "Collect evidence for an EC2 instance (read-only unless you ask for snapshots or an upload)."
 
 
 def add_arguments(p):
@@ -30,7 +30,8 @@ def add_arguments(p):
     c.add_argument("-o", "--output", required=True, help="Existing local evidence directory.")
     c.add_argument("--case-id", help="Stored in the manifest and snapshot tags.")
     c.add_argument("--examiner", help="Stored in the manifest.")
-    c.add_argument("--no-snapshots", action="store_true", help="Do not create EBS snapshots.")
+    c.add_argument("--snapshots", action="store_true",
+                   help="Create EBS snapshots of the attached volumes (off by default).")
     c.add_argument("--snapshot-lock-days", type=int, metavar="N",
                    help="Lock the new snapshots in governance mode for N days.")
     c.add_argument("--wait-snapshots", action="store_true",
@@ -78,8 +79,10 @@ def validate(args):
     if args.command == "collect":
         if args.snapshot_lock_days is not None and not 1 <= args.snapshot_lock_days <= 36500:
             raise ValueError("--snapshot-lock-days must be 1 to 36500")
-        if args.snapshot_lock_days and args.no_snapshots:
-            raise ValueError("--snapshot-lock-days needs snapshots; remove --no-snapshots")
+        if args.snapshot_lock_days and not args.snapshots:
+            raise ValueError("--snapshot-lock-days needs --snapshots")
+        if args.wait_snapshots and not args.snapshots:
+            raise ValueError("--wait-snapshots needs --snapshots")
         if args.retain_days is not None and args.retain_days < 1:
             raise ValueError("--retain-days must be 1 or more")
         if args.retain_days and not args.evidence_bucket:
@@ -92,7 +95,7 @@ def validate(args):
 def make_guard(args):
     if args.command == "collect":
         return ApiGuard("collect", evidence_bucket=args.evidence_bucket,
-                        snapshots=not args.no_snapshots, lock=bool(args.snapshot_lock_days))
+                        snapshots=args.snapshots, lock=bool(args.snapshot_lock_days))
     return ApiGuard("check")
 
 

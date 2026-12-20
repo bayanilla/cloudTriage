@@ -66,9 +66,21 @@ def build(run, target, args):
           % (region, iid, region, (target.role_names or [target.profile_name])[0]),
           key="contain:role")
 
+    if facts.get("SnapshotsTaken") is False and target.volume_ids:
+        r(PRIORITY_NOW, "Snapshot the instance's EBS volumes",
+          "This run did not take snapshots, so the disks are not preserved. Snapshots keep "
+          "the disk contents if the instance is terminated or the attacker deletes data. "
+          "Rerun CloudTriage with --snapshots, or take them by hand.",
+          "aws ec2 create-snapshots --region %s \\\n"
+          "  --instance-specification InstanceId=%s,ExcludeBootVolume=false \\\n"
+          "  --description '<case> evidence' --copy-tags-from-source volume"
+          % (region, iid), key="contain:take-snapshots")
+
     r(PRIORITY_SOON, "Do not stop or terminate the instance until evidence is secured",
-      "Check that the snapshots listed in the summary have completed and are kept, and copy "
-      "them to a separate forensic account if your process requires it.",
+      ("Check that the snapshots listed in the summary have completed and are kept, and copy "
+       "them to a separate forensic account if your process requires it."
+       if facts.get("SnapshotsTaken") is not False else
+       "Stopping or terminating can destroy disk and memory evidence. Take snapshots first."),
       "aws ec2 describe-snapshots --region %s --filters Name=tag:CloudTriage:Instance,Values=%s"
       % (region, iid), key="contain:snapshots")
 
