@@ -1,0 +1,3 @@
+-r requirements.txt
+moto[ec2,iam,s3,cloudtrail,guardduty,logs,sts,autoscaling]>=5.0
+pyflakes

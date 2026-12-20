@@ -1,0 +1,102 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadOnlyExtrasNotAlwaysInSecurityAudit",
+      "Effect": "Allow",
+      "Action": [
+        "cloudtrail:LookupEvents",
+        "cloudtrail:ListEventDataStores",
+        "cloudtrail:GetTrailStatus",
+        "cloudtrail:GetEventSelectors",
+        "ec2:GetConsoleOutput",
+        "ec2:GetConsoleScreenshot",
+        "logs:FilterLogEvents",
+        "guardduty:ListDetectors",
+        "guardduty:GetDetector",
+        "guardduty:ListFindings",
+        "guardduty:GetFindings",
+        "iam:GetCredentialReport",
+        "inspector2:BatchGetAccountStatus",
+        "inspector2:ListFindings",
+        "ssm:DescribeInstanceInformation",
+        "ssm:DescribeInstancePatchStates",
+        "ssm:DescribeInstancePatches",
+        "ssm:ListComplianceItems",
+        "ssm:ListInventoryEntries",
+        "securityhub:DescribeHub",
+        "securityhub:GetFindings",
+        "route53resolver:ListResolverQueryLogConfigAssociations",
+        "autoscaling:DescribeAutoScalingInstances",
+        "autoscaling:DescribeAutoScalingGroups"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GenerateCredentialReport",
+      "Effect": "Allow",
+      "Action": "iam:GenerateCredentialReport",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PreserveCreateSnapshots",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSnapshots",
+      "Resource": [
+        "arn:aws:ec2:*:*:instance/*",
+        "arn:aws:ec2:*:*:volume/*",
+        "arn:aws:ec2:*:*:snapshot/*"
+      ]
+    },
+    {
+      "Sid": "PreserveTagSnapshotsOnCreate",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:*:*:snapshot/*",
+      "Condition": {"StringEquals": {"ec2:CreateAction": "CreateSnapshots"}}
+    },
+    {
+      "Sid": "PreserveLockOwnSnapshots",
+      "Effect": "Allow",
+      "Action": "ec2:LockSnapshot",
+      "Resource": "arn:aws:ec2:*:*:snapshot/*",
+      "Condition": {"Null": {"aws:ResourceTag/CloudTriage:Run": "false"}}
+    },
+    {
+      "Sid": "ReadFlowLogBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::REPLACE-WITH-FLOW-LOG-BUCKET",
+        "arn:aws:s3:::REPLACE-WITH-FLOW-LOG-BUCKET/*"
+      ]
+    },
+    {
+      "Sid": "WriteEvidenceBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketObjectLockConfiguration",
+        "s3:PutObject",
+        "s3:PutObjectRetention",
+        "s3:GetObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::REPLACE-WITH-EVIDENCE-BUCKET",
+        "arn:aws:s3:::REPLACE-WITH-EVIDENCE-BUCKET/*"
+      ]
+    },
+    {
+      "Sid": "NeverDeleteEvidence",
+      "Effect": "Deny",
+      "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+        "s3:BypassGovernanceRetention",
+        "s3:PutBucketObjectLockConfiguration",
+        "ec2:DeleteSnapshot"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
