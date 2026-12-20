@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvestigatorsWithMfa",
+      "Effect": "Allow",
+      "Principal": {"AWS": "arn:aws:iam::REPLACE-WITH-INVESTIGATOR-ACCOUNT-ID:root"},
+      "Action": "sts:AssumeRole",
+      "Condition": {"Bool": {"aws:MultiFactorAuthPresent": "true"}}
+    }
+  ]
+}
